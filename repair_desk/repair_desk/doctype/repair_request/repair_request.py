@@ -6,7 +6,7 @@ import re
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import add_to_date, flt, now_datetime
+from frappe.utils import add_months, add_to_date, flt, getdate, now_datetime, today
 
 
 class RepairRequest(Document):
@@ -27,11 +27,18 @@ class RepairRequest(Document):
     def set_defaults_from_settings(self):
         settings = frappe.get_cached_doc("Repair Desk Settings")
 
-        if self.is_new():
-            self.visit_charge = settings.visit_charge
+        if not self.request_date:
+            self.request_date = today()
 
         if not self.sla_date:
             self.sla_date = add_to_date(now_datetime(), hours=settings.sla_hours)
+
+        self.under_warranty = 0
+        if self.purchase_date:
+            warranty_end = getdate(add_months(self.purchase_date, settings.warranty_months))
+            self.under_warranty = int(warranty_end >= getdate(self.request_date))
+
+        self.visit_charge = 0 if self.under_warranty else settings.visit_charge
 
     def calculate_amounts(self):
         parts_total = 0
@@ -83,6 +90,8 @@ def make_sales_invoice(repair_request):
         frappe.throw(_("Pehle Customer chuno aur Update dabao."))
     if doc.sales_invoice:
         return doc.sales_invoice
+    if not doc.parts and not doc.visit_charge:
+        frappe.throw(_("Warranty repair hai aur koi part nahi, bill banane ko kuch nahi."))
 
     invoice = frappe.new_doc("Sales Invoice")
     invoice.customer = doc.customer
