@@ -5,10 +5,26 @@ frappe.ui.form.on("Repair Request", {
         }));
     },
 
-    refresh(frm) {
-        if (frm.doc.docstatus === 0) {
-            frm.add_custom_button(__("Add Part"), () => open_part_dialog(frm));
-        }
+        refresh(frm) {
+        if (frm.doc.docstatus !== 0) return;
+
+        frm.add_custom_button(__("Add Part"), () => open_part_dialog(frm));
+
+        frm.add_custom_button(__("Assign Technician"), async () => {
+            if (!frm.doc.device_category) {
+                frappe.msgprint(__("Pehle Device Category chuno."));
+                return;
+            }
+            const { message } = await frappe.call({
+                method: "repair_desk.repair_desk.doctype.repair_request.repair_request.suggest_technician",
+                args: { device_category: frm.doc.device_category },
+            });
+            if (message) {
+                frm.set_value("technician", message);
+            } else {
+                frappe.msgprint(__("Is category ka koi active technician nahi hai."));
+            }
+        });
     },
 
     device_category(frm) {
