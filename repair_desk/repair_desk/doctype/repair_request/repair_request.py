@@ -18,6 +18,7 @@ class RepairRequest(Document):
     def before_submit(self):
         if not self.technician:
             frappe.throw(_("Submit se pehle Technician assign karo."))
+        self.status = "Completed"
 
     def validate_phone(self):
         if not re.fullmatch(r"[6-9]\d{9}", (self.phone or "").strip()):
@@ -68,3 +69,31 @@ def suggest_technician(device_category):
         )
 
     return min(technicians, key=pending_jobs)
+
+
+@frappe.whitelist(methods=["POST"])
+def make_sales_invoice(repair_request):
+    doc = frappe.get_doc("Repair Request", repair_request)
+    doc.check_permission("write")
+    frappe.has_permission("Sales Invoice", "create", throw=True)
+
+    if doc.docstatus != 1:
+        frappe.throw(_("Pehle Repair Request submit karo."))
+    if not doc.customer:
+        frappe.throw(_("Pehle Customer chuno aur Update dabao."))
+    if doc.sales_invoice:
+        return doc.sales_invoice
+
+    invoice = frappe.new_doc("Sales Invoice")
+    invoice.customer = doc.customer
+
+    for row in doc.parts:
+        invoice.append("items", {"item_code": row.item, "qty": row.qty, "rate": row.rate})
+
+    if doc.visit_charge:
+        invoice.append("items", {"item_code": "Visit Charge", "qty": 1, "rate": doc.visit_charge})
+
+    invoice.set_missing_values()
+    invoice.insert()
+    doc.db_set("sales_invoice", invoice.name)
+    return invoice.name

@@ -1,3 +1,5 @@
+const API = "repair_desk.repair_desk.doctype.repair_request.repair_request";
+
 frappe.ui.form.on("Repair Request", {
     setup(frm) {
         frm.set_query("technician", () => ({
@@ -5,26 +7,15 @@ frappe.ui.form.on("Repair Request", {
         }));
     },
 
-        refresh(frm) {
-        if (frm.doc.docstatus !== 0) return;
+    refresh(frm) {
+        if (frm.doc.docstatus === 1 && !frm.doc.sales_invoice) {
+            frm.add_custom_button(__("Create Sales Invoice"), () => create_invoice(frm));
+        }
 
-        frm.add_custom_button(__("Add Part"), () => open_part_dialog(frm));
-
-        frm.add_custom_button(__("Assign Technician"), async () => {
-            if (!frm.doc.device_category) {
-                frappe.msgprint(__("Pehle Device Category chuno."));
-                return;
-            }
-            const { message } = await frappe.call({
-                method: "repair_desk.repair_desk.doctype.repair_request.repair_request.suggest_technician",
-                args: { device_category: frm.doc.device_category },
-            });
-            if (message) {
-                frm.set_value("technician", message);
-            } else {
-                frappe.msgprint(__("Is category ka koi active technician nahi hai."));
-            }
-        });
+        if (frm.doc.docstatus === 0) {
+            frm.add_custom_button(__("Add Part"), () => open_part_dialog(frm));
+            frm.add_custom_button(__("Assign Technician"), () => assign_technician(frm));
+        }
     },
 
     device_category(frm) {
@@ -53,6 +44,30 @@ function update_row(frm, cdt, cdn) {
 function update_total(frm) {
     const parts = (frm.doc.parts || []).reduce((sum, row) => sum + flt(row.amount), 0);
     frm.set_value("total_amount", parts + flt(frm.doc.visit_charge));
+}
+
+async function assign_technician(frm) {
+    if (!frm.doc.device_category) {
+        frappe.msgprint(__("Pehle Device Category chuno."));
+        return;
+    }
+    const { message } = await frappe.call({
+        method: `${API}.suggest_technician`,
+        args: { device_category: frm.doc.device_category },
+    });
+    if (message) {
+        frm.set_value("technician", message);
+    } else {
+        frappe.msgprint(__("Is category ka koi active technician nahi hai."));
+    }
+}
+
+async function create_invoice(frm) {
+    const { message } = await frappe.call({
+        method: `${API}.make_sales_invoice`,
+        args: { repair_request: frm.doc.name },
+    });
+    if (message) frappe.set_route("Form", "Sales Invoice", message);
 }
 
 function open_part_dialog(frm) {
